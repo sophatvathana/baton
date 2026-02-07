@@ -1,0 +1,56 @@
+[package]
+name = "baton"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "One desk, two machines, one key: keyboard, mouse, monitor and clipboard switching"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "batond"
+path = "src/bin/batond.rs"
+
+[[bin]]
+name = "baton"
+path = "src/bin/baton.rs"
+
+[dependencies]
+anyhow = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+rcgen = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", features = ["use-std"] }
+toml = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+dirs = "6"
+hostname = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+mdns-sd = "0.13"
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+url = "2"
+percent-encoding = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+wl-clipboard-rs = "0.9"
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.25", features = ["highsierra"] }
+core-foundation = "0.10"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSData", "NSURL", "NSAutoreleasePool"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem"] }
+
+[dev-dependencies]
+tempfile = "3"
