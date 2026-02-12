@@ -1,0 +1,158 @@
+//! Wire protocol between batond instances. Frames are u32 big-endian length + postcard.
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const ALPN: &[u8] = b"baton/1";
+pub const DEFAULT_PORT: u16 = 24801;
+pub const MAX_CONTROL_FRAME: usize = 1 << 20;
+
+/// First byte of every unidirectional stream.
+pub const STREAM_INPUT: u8 = 1;
+pub const STREAM_CLIPBOARD: u8 = 2;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Caps {
+    pub capture: bool,
+    pub inject: bool,
+    pub clipboard: bool,
+    pub ddc: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DisplayInput {
+    pub display: String,
+    pub input: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum Control {
+    Hello {
+        version: u32,
+        name: String,
+        os: String,
+        caps: Caps,
+        /// This machine's input code on each shared display.
+        inputs: Vec<DisplayInput>,
+        /// Our current view of who is active, so late joiners converge.
+        active: String,
+        seq: u64,
+    },
+    /// `machine` is now in front (monitor + input). Highest seq wins; ties broken by name.
+    Active { machine: String, previous: String, seq: u64, origin: String },
+    /// Ask the receiver to start a switch (e.g. tray click on a machine without input devices).
+    SwitchRequest { machine: Option<String> },
+    /// Sender will stream input to the receiver from now on.
+    Enter,
+    /// Sender stops streaming input; receiver must release everything it holds.
+    Leave,
+    /// Ask the receiver to switch a display (fallback when the sender's DDC failed).
+    DdcRequest { display: String, input: u16 },
+    /// Pairing: the user confirmed the short code on the sender's side.
+    PairAccept { name: String },
+    PairReject,
+    Notice { text: String },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum KeyState {
+    Up,
+    Down,
+    Repeat,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub enum Input {
+    /// evdev key code.
+    Key { code: u16, state: KeyState },
+    /// evdev button code (BTN_LEFT = 0x110 ...).
+    Button { code: u16, down: bool },
+    /// Raw relative motion in device units.
+    Motion { dx: i32, dy: i32 },
+    /// Scroll in 1/120 notch units (hi-res wheel), positive = up / right.
+    Scroll { v: i32, h: i32 },
+    ReleaseAll,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClipFormat {
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileEntry {
+    /// Relative path, '/' separated.
+    pub path: String,
+    pub dir: bool,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClipPayload {
+    pub id: u64,
+    pub origin: String,
+    pub hash: u64,
+    pub formats: Vec<ClipFormat>,
+}
+
+pub async fn write_frame<W: AsyncWrite + Unpin, T: Serialize>(w: &mut W, msg: &T) -> anyhow::Result<()> {
+    let buf = postcard::to_stdvec(msg)?;
+    let mut out = Vec::with_capacity(buf.len() + 4);
+    out.extend_from_slice(&(buf.len() as u32).to_be_bytes());
+    out.extend_from_slice(&buf);
+    w.write_all(&out).await?;
+    Ok(())
+}
+
+pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R, max: usize) -> anyhow::Result<T> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len).await?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len > max {
+        anyhow::bail!("frame too large: {len} > {max}");
+    }
+    let mut buf = vec![0u8; len];
+    r.read_exact(&mut buf).await?;
+    Ok(postcard::from_bytes(&buf)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn frames_round_trip() {
+        let msgs = vec![
+            Control::Hello {
+                version: 1,
+                name: "pc".into(),
+                os: "linux".into(),
+                caps: Caps { capture: true, inject: true, clipboard: true, ddc: true },
+                inputs: vec![DisplayInput { display: "main".into(), input: 0x11 }],
+                active: "pc".into(),
+                seq: 3,
+            },
+            Control::Active { machine: "mac".into(), previous: "pc".into(), seq: 4, origin: "pc".into() },
+            Control::Leave,
+        ];
+        let mut buf = Vec::new();
+        for m in &msgs {
+            write_frame(&mut buf, m).await.unwrap();
+        }
+        let mut r = &buf[..];
+        for m in &msgs {
+            let got: Control = read_frame(&mut r, MAX_CONTROL_FRAME).await.unwrap();
+            assert_eq!(&got, m);
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized() {
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &vec![0u8; 100]).await.unwrap();
+        let mut r = &buf[..];
+        assert!(read_frame::<_, Vec<u8>>(&mut r, 10).await.is_err());
+    }
+}
