@@ -1,4 +1,5 @@
 //! Baton: one desk, two machines, one key.
+pub mod config;
 pub mod hotkey;
 pub mod keys;
 pub mod proto;
