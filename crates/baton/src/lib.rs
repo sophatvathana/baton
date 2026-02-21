@@ -2,6 +2,7 @@
 pub mod config;
 pub mod hotkey;
 pub mod keys;
+pub mod net;
 pub mod proto;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
