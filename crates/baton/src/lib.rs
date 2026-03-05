@@ -3,6 +3,7 @@ pub mod clip;
 pub mod config;
 pub mod discovery;
 pub mod hotkey;
+pub mod ipc;
 pub mod keys;
 pub mod net;
 pub mod proto;
