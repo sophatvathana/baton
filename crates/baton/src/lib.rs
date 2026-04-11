@@ -2,6 +2,7 @@
 pub mod actions;
 pub mod clip;
 pub mod config;
+pub mod daemon;
 pub mod discovery;
 pub mod display;
 pub mod hotkey;
