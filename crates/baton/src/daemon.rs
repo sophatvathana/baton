@@ -494,6 +494,8 @@ impl Daemon {
             Msg::Link(id, ev) => {
                 if self.conns.contains_key(&id) {
                     self.on_link_event(id, ev);
+                } else if matches!(ev, LinkEvent::Closed(_)) {
+                    self.pending_events.remove(&id);
                 } else {
                     self.pending_events.entry(id).or_default().push(ev);
                 }
