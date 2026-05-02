@@ -1097,9 +1097,10 @@ impl Daemon {
             return;
         }
         let h = item.hash();
-        // Ignore our own write echoing back.
-        if let Some(t) = self.last_remote_set {
-            if t.elapsed() < Duration::from_secs(1) {
+        // The first change after we wrote a remote item is normally our own write echoing back.
+        // If it was re-encoded on the way (different hash) but arrives right away, still treat it as the echo.
+        if let Some(t) = self.last_remote_set.take() {
+            if h != self.last_hash && t.elapsed() < Duration::from_millis(300) {
                 self.last_hash = h;
                 return;
             }
