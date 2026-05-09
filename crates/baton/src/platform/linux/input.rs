@@ -117,6 +117,13 @@ pub fn start_capture(handle: CaptureHandle, exclude: Vec<String>, tx: mpsc::Unbo
 }
 
 fn device_loop(mut dev: Device, name: &str, out: std_mpsc::Sender<Batch>) -> Result<()> {
+    // Grabbing while a key is down would leave it stuck in the compositor; wait for a quiet moment.
+    for _ in 0..100 {
+        if dev.get_key_state()?.iter().next().is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
     dev.grab()?;
     tracing::info!("grabbed {name}");
     let mut batch = Vec::with_capacity(8);
