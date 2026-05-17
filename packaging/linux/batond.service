@@ -1,0 +1,13 @@
+[Unit]
+Description=Baton: keyboard, mouse, monitor and clipboard switching
+Documentation=file://%h/Work/baton/README.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/batond
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
