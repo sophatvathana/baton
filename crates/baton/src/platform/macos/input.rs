@@ -78,7 +78,7 @@ impl TapState {
                 let Some(code) = keys::mac_to_evdev(vk) else {
                     return if self.handle.is_remote() { CallbackResult::Drop } else { CallbackResult::Keep };
                 };
-                let state = if etype == CGEventType::KeyUp {
+                let state = if matches!(etype, CGEventType::KeyUp) {
                     KeyState::Up
                 } else if ev.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0 {
                     KeyState::Repeat
@@ -120,7 +120,7 @@ impl TapState {
                     4 => BTN_EXTRA,
                     _ => return CallbackResult::Keep,
                 };
-                let st = if etype == CGEventType::OtherMouseDown { KeyState::Down } else { KeyState::Up };
+                let st = if matches!(etype, CGEventType::OtherMouseDown) { KeyState::Down } else { KeyState::Up };
                 keep(self.router.key(code, st))
             }
             CGEventType::ScrollWheel => {
