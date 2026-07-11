@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Build Baton.app, sign it, install it to /Applications and start it at login.
+#
+# macOS ties Accessibility / Input Monitoring permissions to the code signature. Ad-hoc signing
+# ("-") works, but every rebuild then looks like a new app and you must re-grant permissions.
+# For a stable identity, create a self-signed "Code Signing" certificate in Keychain Access
+# and run:  BATON_SIGN_IDENTITY="Baton Local" ./install.sh
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+command -v m1ddc >/dev/null || echo "Tip: brew install m1ddc   (needed to switch the monitor from the Mac)"
+cargo build --release
+APP=target/Baton.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp packaging/macos/Info.plist "$APP/Contents/"
+cp target/release/{batond,baton,baton-ui} "$APP/Contents/MacOS/"
+IDENTITY="${BATON_SIGN_IDENTITY:--}"
+codesign --force --deep --options runtime --sign "$IDENTITY" "$APP"
+launchctl bootout "gui/$(id -u)/dev.baton.batond" 2>/dev/null || true
+launchctl bootout "gui/$(id -u)/dev.baton.ui" 2>/dev/null || true
+rm -rf /Applications/Baton.app
+cp -R "$APP" /Applications/
+mkdir -p ~/.local/bin ~/Library/LaunchAgents
+ln -sf /Applications/Baton.app/Contents/MacOS/baton ~/.local/bin/baton
+cp packaging/macos/dev.baton.batond.plist packaging/macos/dev.baton.ui.plist ~/Library/LaunchAgents/
+[ -f ~/.config/baton/config.toml ] || /Applications/Baton.app/Contents/MacOS/baton init
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.baton.batond.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.baton.ui.plist
+echo
+echo "Installed. Now grant permissions to /Applications/Baton.app/Contents/MacOS/batond:"
+echo "  System Settings → Privacy & Security → Accessibility      (to type and click)"
+echo "  System Settings → Privacy & Security → Input Monitoring   (only if the Mac's own keyboard should control the PC)"
+echo "Then: launchctl kickstart -k gui/$(id -u)/dev.baton.batond ; baton doctor ; baton pair"
+open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" || true
