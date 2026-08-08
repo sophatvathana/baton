@@ -1,0 +1,19 @@
+[package]
+name = "baton-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+baton = { path = "../baton" }
+anyhow = "1"
+serde_json = "1"
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", features = ["blocking"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = "0.21"
+tao = "0.34"
