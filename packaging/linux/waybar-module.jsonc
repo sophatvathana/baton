@@ -1,0 +1,13 @@
+// Add "custom/baton" to modules-right in ~/.config/waybar/config.jsonc, then paste this block.
+"custom/baton": {
+  "exec": "~/.local/bin/baton waybar",
+  "return-type": "json",
+  "format": "{}",
+  "on-click": "~/.local/bin/baton switch",
+  "on-click-right": "~/.local/bin/baton-ui settings",
+  "tooltip": true
+}
+// Optional style.css:
+// #custom-baton.remote { color: #4ea1ff; }
+// #custom-baton.paused { color: #f0a030; }
+// #custom-baton.disconnected, #custom-baton.down { opacity: 0.5; }

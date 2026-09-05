@@ -1,0 +1,12 @@
+[Unit]
+Description=Baton tray icon
+PartOf=graphical-session.target
+After=graphical-session.target batond.service
+
+[Service]
+ExecStart=%h/.local/bin/baton-ui
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
