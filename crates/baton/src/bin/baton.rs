@@ -376,8 +376,8 @@ fn doctor() -> Result<()> {
     }
     if cfg!(target_os = "linux") {
         check(which("ddcutil"), "ddcutil installed", "ddcutil missing: sudo pacman -S ddcutil");
-        let readable = std::fs::read_dir("/dev/input").map(|d| d.flatten().any(|e| std::fs::File::open(e.path()).is_ok())).unwrap_or(false);
-        check(readable, "can read input devices", "cannot read /dev/input: sudo usermod -aG input $USER, then log out and in");
+        let (readable, total) = baton::platform::input_access();
+        check(readable == total && total > 0, "can read all input devices", "cannot read /dev/input: sudo usermod -aG input $USER, then log out and in");
         check(
             std::fs::OpenOptions::new().write(true).open("/dev/uinput").is_ok(),
             "can write /dev/uinput",

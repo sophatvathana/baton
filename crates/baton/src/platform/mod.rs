@@ -242,6 +242,14 @@ pub trait Platform: Send + Sync {
     }
 }
 
+/// (readable, total) evdev nodes in /dev/input. Baton needs all of them (the `input` group on Linux).
+pub fn input_access() -> (usize, usize) {
+    let Ok(dir) = std::fs::read_dir("/dev/input") else { return (0, 0) };
+    let nodes: Vec<_> = dir.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("event")).collect();
+    let readable = nodes.iter().filter(|e| std::fs::File::open(e.path()).is_ok()).count();
+    (readable, nodes.len())
+}
+
 pub fn native() -> Arc<dyn Platform> {
     #[cfg(target_os = "linux")]
     {

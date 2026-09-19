@@ -27,9 +27,9 @@ impl Platform for Linux {
 
     fn warnings(&self) -> Vec<String> {
         let mut w = Vec::new();
-        let readable = std::fs::read_dir("/dev/input").map(|d| d.flatten().any(|e| std::fs::File::open(e.path()).is_ok())).unwrap_or(false);
-        if !readable {
-            w.push("Cannot read /dev/input: run `sudo usermod -aG input $USER` and log in again".into());
+        let (readable, total) = input_access();
+        if readable < total {
+            w.push(format!("Can read only {readable} of {total} input devices: run `sudo usermod -aG input $USER` and log in again"));
         }
         if std::fs::OpenOptions::new().write(true).open("/dev/uinput").is_err() {
             w.push("Cannot write /dev/uinput: install packaging/linux/60-baton.rules".into());
