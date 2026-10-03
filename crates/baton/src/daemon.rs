@@ -519,7 +519,8 @@ impl Daemon {
                 self.subscribers.push(s);
             }
             Msg::DdcFailed { display, input, error, fallback } => {
-                tracing::warn!("DDC on {display} failed: {error}");
+                let d = &display;
+                tracing::warn!("DDC on {d} failed: {error}");
                 match fallback.and_then(|f| self.link_by_name(&f)) {
                     Some(l) => l.send(Control::DdcRequest { display, input }),
                     None => self.notice(format!("Monitor switch failed: {error}")),
@@ -530,7 +531,8 @@ impl Daemon {
             }
             Msg::InputDetected { display, input } => {
                 self.detecting = false;
-                tracing::info!("detected this machine's input on {display}: 0x{input:02x}");
+                let d = &display;
+                tracing::info!("detected this machine's input on {d}: 0x{input:02x}");
                 self.detected.insert(display.clone(), input);
                 if let Some(d) = self.cfg.displays.iter_mut().find(|d| d.name == display) {
                     d.input = Some(input);
