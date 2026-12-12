@@ -5,6 +5,7 @@
 
 mod common;
 mod settings;
+mod theme;
 #[cfg(target_os = "linux")]
 mod tray_linux;
 #[cfg(target_os = "macos")]
