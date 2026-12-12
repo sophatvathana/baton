@@ -197,7 +197,7 @@ impl App {
         egui::SidePanel::left("nav")
             .exact_width(224.0)
             .resizable(false)
-            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(Margin::symmetric(14, 18)).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().fill(SIDEBAR).inner_margin(Margin::symmetric(14, 18)).stroke(Stroke::new(1.0_f32, BORDER)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     logo(ui, 30.0);
@@ -221,7 +221,7 @@ impl App {
                     ui.add_space((ui.available_height() - 104.0).max(12.0));
                     egui::Frame::new()
                         .fill(SURFACE)
-                        .stroke(Stroke::new(1.0, BORDER))
+                        .stroke(Stroke::new(1.0_f32, BORDER))
                         .corner_radius(CornerRadius::same(9))
                         .inner_margin(Margin::same(12))
                         .show(ui, |ui| {
@@ -260,7 +260,7 @@ impl App {
         }
         let invalid = self.cfg.validate().err().map(|e| format!("{e:#}"));
         egui::TopBottomPanel::bottom("save")
-            .frame(egui::Frame::new().fill(SURFACE).inner_margin(Margin::symmetric(24, 12)).stroke(Stroke::new(1.0, BORDER)))
+            .frame(egui::Frame::new().fill(SURFACE).inner_margin(Margin::symmetric(24, 12)).stroke(Stroke::new(1.0_f32, BORDER)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     match &invalid {
@@ -293,7 +293,7 @@ impl App {
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(SURFACE_HI)
-                    .stroke(Stroke::new(1.0, BORDER))
+                    .stroke(Stroke::new(1.0_f32, BORDER))
                     .corner_radius(CornerRadius::same(9))
                     .inner_margin(Margin::symmetric(14, 9))
                     .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(90) })
@@ -324,7 +324,7 @@ impl App {
                     for group in p.code.split(' ') {
                         egui::Frame::new()
                             .fill(FIELD)
-                            .stroke(Stroke::new(1.0, BORDER))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(14, 6))
                             .show(ui, |ui| {
@@ -987,7 +987,7 @@ fn arrow(ui: &mut egui::Ui) {
 fn machine_tile(ui: &mut egui::Ui, name: &str, sub: &str, dot: Color32, active: bool) {
     egui::Frame::new()
         .fill(if active { ACCENT.gamma_multiply(0.10) } else { SURFACE_HI })
-        .stroke(Stroke::new(1.0, if active { ACCENT.gamma_multiply(0.7) } else { BORDER }))
+        .stroke(Stroke::new(1.0_f32, if active { ACCENT.gamma_multiply(0.7) } else { BORDER }))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
@@ -1010,7 +1010,7 @@ fn machine_tile(ui: &mut egui::Ui, name: &str, sub: &str, dot: Color32, active: 
 
 fn placeholder_tile(ui: &mut egui::Ui) {
     egui::Frame::new()
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {

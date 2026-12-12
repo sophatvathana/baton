@@ -83,7 +83,7 @@ pub fn install(ctx: &egui::Context) {
         v.override_text_color = None;
         v.panel_fill = BG;
         v.window_fill = SURFACE;
-        v.window_stroke = Stroke::new(1.0, BORDER);
+        v.window_stroke = Stroke::new(1.0_f32, BORDER);
         v.window_corner_radius = CornerRadius::same(10);
         v.menu_corner_radius = CornerRadius::same(8);
         v.extreme_bg_color = FIELD;
@@ -91,13 +91,13 @@ pub fn install(ctx: &egui::Context) {
         v.code_bg_color = SURFACE_HI;
         v.hyperlink_color = ACCENT;
         v.selection.bg_fill = ACCENT.gamma_multiply(0.45);
-        v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
         v.striped = false;
         let r = CornerRadius::same(7);
         v.widgets.noninteractive.bg_fill = SURFACE;
         v.widgets.noninteractive.weak_bg_fill = SURFACE;
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
         v.widgets.noninteractive.corner_radius = r;
         for (w, fill, stroke) in [
             (&mut v.widgets.inactive, SURFACE_HI, BORDER),
@@ -107,8 +107,8 @@ pub fn install(ctx: &egui::Context) {
         ] {
             w.bg_fill = fill;
             w.weak_bg_fill = fill;
-            w.bg_stroke = Stroke::new(1.0, stroke);
-            w.fg_stroke = Stroke::new(1.0, TEXT);
+            w.bg_stroke = Stroke::new(1.0_f32, stroke);
+            w.fg_stroke = Stroke::new(1.0_f32, TEXT);
             w.corner_radius = r;
             w.expansion = 0.0;
         }
@@ -136,7 +136,7 @@ pub fn section(ui: &mut Ui, title: &str) {
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(16, 4))
         .show(ui, |ui| {
@@ -149,7 +149,7 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 pub fn callout<R>(ui: &mut Ui, color: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(color.gamma_multiply(0.08))
-        .stroke(Stroke::new(1.0, color.gamma_multiply(0.45)))
+        .stroke(Stroke::new(1.0_f32, color.gamma_multiply(0.45)))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
@@ -259,11 +259,11 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
 }
 
 pub fn danger_button(ui: &mut Ui, text: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text).color(RED)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, RED.gamma_multiply(0.5))))
+    ui.add(egui::Button::new(RichText::new(text).color(RED)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0_f32, RED.gamma_multiply(0.5))))
 }
 
 pub fn ghost_button(ui: &mut Ui, text: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text).color(MUTED)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0, BORDER)))
+    ui.add(egui::Button::new(RichText::new(text).color(MUTED)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0_f32, BORDER)))
 }
 
 /// Renders "Ctrl+Alt+Space" as keycaps.
@@ -281,7 +281,7 @@ pub fn keycaps(ui: &mut Ui, combo: &str, highlight: bool) {
             }
             egui::Frame::new()
                 .fill(if highlight { ACCENT.gamma_multiply(0.25) } else { SURFACE_HI })
-                .stroke(Stroke::new(1.0, if highlight { ACCENT } else { Color32::from_rgb(0x3a, 0x40, 0x4c) }))
+                .stroke(Stroke::new(1.0_f32, if highlight { ACCENT } else { Color32::from_rgb(0x3a, 0x40, 0x4c) }))
                 .corner_radius(CornerRadius::same(5))
                 .inner_margin(Margin::symmetric(7, 2))
                 .show(ui, |ui| {
