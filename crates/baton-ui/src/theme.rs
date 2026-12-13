@@ -171,6 +171,8 @@ pub fn row(ui: &mut Ui, title: &str, desc: &str, control: impl FnOnce(&mut Ui)) 
     ui.horizontal(|ui| {
         let left = ui
             .allocate_ui_with_layout(Vec2::new(width * 0.5, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_max_width(width * 0.5);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.add_space(12.0);
                 ui.label(RichText::new(title).size(14.0).color(TEXT));
                 if !desc.is_empty() {
