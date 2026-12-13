@@ -276,7 +276,11 @@ pub fn keycaps(ui: &mut Ui, combo: &str, highlight: bool) {
             ui.label(RichText::new("Not set").color(FAINT));
             return;
         }
-        let parts: Vec<&str> = combo.split('+').map(str::trim).collect();
+        let mut parts: Vec<&str> = combo.split('+').map(str::trim).collect();
+        // Inside right-aligned rows egui lays children out right to left; keep reading order.
+        if ui.layout().main_dir() == egui::Direction::RightToLeft {
+            parts.reverse();
+        }
         for (i, p) in parts.iter().enumerate() {
             if i > 0 {
                 ui.label(RichText::new("+").color(FAINT).size(11.0));
@@ -300,8 +304,8 @@ pub fn pretty_key(k: &str) -> String {
         "alt" | "option" => if mac { "⌥ Option" } else { "Alt" }.into(),
         "shift" => if mac { "⇧ Shift" } else { "Shift" }.into(),
         "super" | "cmd" | "meta" => if mac { "⌘ Cmd" } else { "Super" }.into(),
-        "leftshift" => "Left ⇧".into(),
-        "rightshift" => "Right ⇧".into(),
+        "leftshift" => "Left Shift".into(),
+        "rightshift" => "Right Shift".into(),
         "escape" | "esc" => "Esc".into(),
         "space" => "Space".into(),
         "mouse4" => "Mouse 4".into(),
