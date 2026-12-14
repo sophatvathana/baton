@@ -474,7 +474,7 @@ impl App {
             (
                 "emergency".to_string(),
                 "Emergency: take control back".to_string(),
-                "Always returns keyboard and mouse to this machine.".to_string(),
+                "Returns control to this machine, always.".to_string(),
                 self.cfg.hotkeys.emergency.clone(),
             ),
         ];
