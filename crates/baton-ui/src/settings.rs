@@ -578,7 +578,7 @@ impl App {
         let mut remove = None;
         let multi = self.cfg.displays.len() > 1;
         for (i, d) in self.cfg.displays.iter_mut().enumerate() {
-            section(ui, "Display");
+            section(ui, &if multi { format!("Display {}", i + 1) } else { "Display".to_string() });
             let shared = self.shared.clone();
             rows_card(ui, |r| {
                 r.row("Switch this display", "Turn off if this monitor should never change input.", |ui| {
