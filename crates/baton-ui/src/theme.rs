@@ -330,14 +330,21 @@ pub fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
     });
 }
 
+/// Pill label. Painted at a fixed size so it never stretches to the row height.
 pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
-    egui::Frame::new()
-        .fill(color.gamma_multiply(0.16))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(8, 1))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).family(medium()).color(color));
-        });
+    let font = egui::FontId::new(11.5, medium());
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, color);
+    let size = galley.size() + Vec2::new(18.0, 6.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect_filled(rect, size.y / 2.0, color.gamma_multiply(0.16));
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+}
+
+/// Read-only value at the right of a row, vertically centred.
+pub fn value(ui: &mut Ui, text: &str) {
+    let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(13.5), MUTED);
+    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    ui.painter().galley(rect.min, galley, MUTED);
 }
 
 pub fn heading(text: &str) -> RichText {

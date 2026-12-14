@@ -385,7 +385,7 @@ impl App {
                     if ghost_button(ui, "Copy").clicked() {
                         ui.ctx().copy_text(fp.clone());
                     }
-                    ui.label(RichText::new(format!("{}…", &fp[..16.min(fp.len())])).monospace().color(MUTED));
+                    value(ui, &format!("{}…", &fp[..16.min(fp.len())]));
                 });
             }
         });
@@ -862,14 +862,14 @@ impl App {
             let s = s.clone();
             rows_card(ui, |r| {
                 r.row("Uptime", "", |ui| {
-                    ui.label(RichText::new(human_duration(s.uptime_secs)).color(MUTED));
+                    value(ui, &human_duration(s.uptime_secs));
                 });
                 r.row("Switches", "", |ui| {
-                    ui.label(RichText::new(s.switches.to_string()).color(MUTED));
+                    value(ui, &s.switches.to_string());
                 });
                 if let Some(ms) = s.last_switch_ms {
                     r.row("Last monitor switch", "Time the DDC command took.", |ui| {
-                        ui.label(RichText::new(format!("{ms:.0} ms")).color(MUTED));
+                        value(ui, &format!("{ms:.0} ms"));
                     });
                 }
                 r.row("Diagnostics", "Copies the full status as JSON for a bug report.", |ui| {
