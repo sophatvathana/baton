@@ -228,6 +228,7 @@ impl UinputInjector {
                         ptr.emit(&[key(code, down as i32)])
                     }
                     Input::Motion { dx, dy } => ptr.emit(&[rel(REL_X, dx), rel(REL_Y, dy)]),
+                    Input::MotionAt { dx, dy, .. } => ptr.emit(&[rel(REL_X, dx), rel(REL_Y, dy)]),
                     Input::Scroll { v, h } => {
                         let mut evs = Vec::new();
                         if v != 0 {

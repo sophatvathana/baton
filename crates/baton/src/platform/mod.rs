@@ -185,7 +185,7 @@ impl Router {
     pub fn motion(&mut self, dx: i32, dy: i32) -> Route {
         if self.sync() {
             if dx != 0 || dy != 0 {
-                self.forward(Input::Motion { dx, dy });
+                self.forward(Input::MotionAt { dx, dy, t_us: crate::proto::capture_clock_us() });
             }
             Route::Remote
         } else {
@@ -212,6 +212,25 @@ impl Router {
 /// Injects input received from another machine. Implementations own a worker thread; `send` never blocks.
 pub trait Injector: Send + Sync {
     fn send(&self, ev: Input);
+    /// Sub-pixel motion, already scaled and accelerated. Injectors that can place the cursor
+    /// precisely (macOS) take it and return true; others get whole units through `send`.
+    fn motion(&self, _dx: f64, _dy: f64) -> bool {
+        false
+    }
+}
+
+/// Pointer gain for a movement of `dist` device units. With `dt_ms` (from sender stamps) the
+/// curve follows real speed in units/ms, so it no longer depends on the mouse's polling rate or
+/// on bursts after a network stall; without it, the per-event size stands in for speed.
+pub fn pointer_gain(speed: f64, acceleration: bool, dist: f64, dt_ms: Option<f64>) -> f64 {
+    if !acceleration {
+        return speed;
+    }
+    let v = match dt_ms {
+        Some(dt) => dist / dt.max(0.25),
+        None => dist,
+    };
+    speed * (1.0 + (v.min(40.0) / 40.0) * 1.5)
 }
 
 pub trait Clipboard: Send + Sync {
@@ -279,6 +298,17 @@ mod tests {
     use super::*;
     use crate::hotkey::Hotkey;
     use crate::keys::*;
+
+    #[test]
+    fn gain_follows_speed_not_polling_rate() {
+        // Same hand speed (4 units/ms) from a 1000 Hz and a 125 Hz mouse: same gain.
+        let fast_poll = pointer_gain(1.0, true, 4.0, Some(1.0));
+        let slow_poll = pointer_gain(1.0, true, 32.0, Some(8.0));
+        assert!((fast_poll - slow_poll).abs() < 1e-9);
+        // A burst after a stall (90 ms of motion arriving at once) is not treated as a flick.
+        assert!(pointer_gain(1.0, true, 360.0, Some(90.0)) < 1.2);
+        assert_eq!(pointer_gain(0.8, false, 100.0, Some(1.0)), 0.8);
+    }
 
     fn setup() -> (CaptureHandle, Router, mpsc::UnboundedReceiver<CaptureEvent>) {
         let hk = HotkeySet {

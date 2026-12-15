@@ -10,6 +10,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, Serve
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -203,14 +204,14 @@ pub struct Link {
     pub conn: Connection,
     control_tx: mpsc::UnboundedSender<Control>,
     input_tx: mpsc::UnboundedSender<Input>,
-    /// Set once the peer's Hello shows it reads input datagrams; until then all input is ordered.
-    datagrams: Arc<std::sync::atomic::AtomicBool>,
+    /// The peer's protocol version from its Hello (0 until then): gates datagrams and timed motion.
+    peer_version: Arc<AtomicU32>,
 }
 
 impl Link {
     /// Record the peer's protocol version from its Hello.
     pub fn set_peer_version(&self, version: u32) {
-        self.datagrams.store(version >= proto::DATAGRAM_INPUT_SINCE, std::sync::atomic::Ordering::Relaxed);
+        self.peer_version.store(version, Ordering::Relaxed);
     }
 
     pub fn send(&self, msg: Control) {
@@ -218,6 +219,11 @@ impl Link {
     }
 
     pub fn send_input(&self, ev: Input) {
+        // Capture stamps motion (Router); anything unstamped is stamped here.
+        let ev = match ev {
+            Input::Motion { dx, dy } => Input::MotionAt { dx, dy, t_us: proto::capture_clock_us() },
+            ev => ev,
+        };
         let _ = self.input_tx.send(ev);
     }
 
@@ -297,8 +303,8 @@ pub async fn start_link(
     // scroll as datagrams so a lost packet on Wi-Fi never holds up what follows. Whatever is
     // already queued is merged before sending, which cuts packets without adding delay.
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<Input>();
-    let datagrams = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let use_datagrams = datagrams.clone();
+    let peer_version = Arc::new(AtomicU32::new(0));
+    let version = peer_version.clone();
     let c = conn.clone();
     tokio::spawn(async move {
         let mut stream: Option<quinn::SendStream> = None;
@@ -309,7 +315,12 @@ pub async fn start_link(
             while let Ok(ev) = input_rx.try_recv() {
                 queued.push(ev);
             }
+            let v = version.load(Ordering::Relaxed);
             for ev in proto::coalesce(queued) {
+                let ev = match ev {
+                    Input::MotionAt { dx, dy, .. } if v < proto::TIMED_MOTION_SINCE => Input::Motion { dx, dy },
+                    ev => ev,
+                };
                 if let Input::Button { code, down } = ev {
                     if down {
                         held.insert(code);
@@ -319,7 +330,7 @@ pub async fn start_link(
                 }
                 if ev.is_lossy()
                     && held.is_empty()
-                    && use_datagrams.load(std::sync::atomic::Ordering::Relaxed)
+                    && v >= proto::DATAGRAM_INPUT_SINCE
                     && c.max_datagram_size().is_some()
                 {
                     if let Ok(buf) = postcard::to_stdvec(&ev) {
@@ -398,7 +409,7 @@ pub async fn start_link(
         }
     });
 
-    Ok(Link { id, fingerprint, addr, conn, control_tx, input_tx, datagrams })
+    Ok(Link { id, fingerprint, addr, conn, control_tx, input_tx, peer_version })
 }
 
 #[cfg(test)]

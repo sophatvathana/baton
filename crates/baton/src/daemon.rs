@@ -89,6 +89,8 @@ pub struct Daemon {
     forwarding_to: Option<String>,
     receiving_from: Option<String>,
     accum: (f64, f64),
+    /// Sender stamp of the last timed motion received, for real pointer speed.
+    last_motion_us: Option<u32>,
     remap: BTreeMap<u16, u16>,
     subscribers: Vec<mpsc::UnboundedSender<Event>>,
     pairing_until: Option<Instant>,
@@ -314,6 +316,7 @@ impl Daemon {
             forwarding_to: None,
             receiving_from: None,
             accum: (0.0, 0.0),
+            last_motion_us: None,
             subscribers: vec![],
             pairing_until: None,
             discovery: None,
@@ -688,6 +691,7 @@ impl Daemon {
                 }
                 self.receiving_from = name;
                 self.accum = (0.0, 0.0);
+                self.last_motion_us = None;
                 self.emit_status();
             }
             Control::Leave => {
@@ -1060,12 +1064,23 @@ impl Daemon {
         let Some(inj) = self.injector.clone() else { return };
         let ev = match input {
             Input::Key { code, state } => Input::Key { code: *self.remap.get(&code).unwrap_or(&code), state },
-            Input::Motion { dx, dy } => {
+            Input::Motion { .. } | Input::MotionAt { .. } => {
+                let (dx, dy, dt_ms) = match input {
+                    Input::MotionAt { dx, dy, t_us } => {
+                        // Span since the previous stamp; after a pause (or the first event) assume
+                        // one 125 Hz report, which keeps the start of a movement unaccelerated.
+                        let dt = self.last_motion_us.map(|p| t_us.wrapping_sub(p)).filter(|d| *d <= 100_000);
+                        self.last_motion_us = Some(t_us);
+                        (dx, dy, Some(dt.map_or(8.0, |d| d as f64 / 1000.0)))
+                    }
+                    Input::Motion { dx, dy } => (dx, dy, None),
+                    _ => unreachable!(),
+                };
                 let p = &self.cfg.pointer;
-                let speed = ((dx * dx + dy * dy) as f64).sqrt();
-                let mut f = p.speed;
-                if p.acceleration {
-                    f *= 1.0 + (speed.min(40.0) / 40.0) * 1.5;
+                let dist = ((dx as f64).powi(2) + (dy as f64).powi(2)).sqrt();
+                let f = crate::platform::pointer_gain(p.speed, p.acceleration, dist, dt_ms);
+                if inj.motion(dx as f64 * f, dy as f64 * f) {
+                    return;
                 }
                 self.accum.0 += dx as f64 * f;
                 self.accum.1 += dy as f64 * f;

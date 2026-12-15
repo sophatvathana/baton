@@ -214,8 +214,20 @@ pub fn start_capture(handle: CaptureHandle, tx: mpsc::UnboundedSender<CaptureEve
 // ------------------------------------------------------------------ injection
 
 pub struct CgInjector {
-    tx: Mutex<std_mpsc::Sender<Input>>,
+    tx: Mutex<std_mpsc::Sender<Msg>>,
 }
+
+enum Msg {
+    Input(Input),
+    /// Scaled, accelerated motion in points (fractional).
+    Move(f64, f64),
+}
+
+/// After this long without posting, re-read the real cursor (the Mac's own trackpad may have
+/// moved it); within it, trust our own position, which the window server may not have caught
+/// up with yet.
+const POS_FRESH: Duration = Duration::from_millis(150);
+const DISPLAYS_FRESH: Duration = Duration::from_secs(2);
 
 struct InjectState {
     source: CGEventSource,
@@ -223,6 +235,10 @@ struct InjectState {
     buttons: HashSet<u16>,
     last_click: Option<(u16, Instant, CGPoint, i64)>,
     scroll_acc: (i32, i32),
+    /// Where we last put the cursor, with sub-point precision.
+    pos: Option<(CGPoint, Instant)>,
+    /// Display bounds, cached: querying them for every motion event costs a window-server trip.
+    displays: (Vec<core_graphics::geometry::CGRect>, Option<Instant>),
 }
 
 impl InjectState {
@@ -240,9 +256,22 @@ impl InjectState {
         CGEvent::new(self.source.clone()).map(|e| e.location()).unwrap_or(CGPoint::new(0.0, 0.0))
     }
 
-    fn clamp(p: CGPoint, from: CGPoint) -> CGPoint {
-        let ids = CGDisplay::active_displays().unwrap_or_default();
-        let rects: Vec<_> = ids.iter().map(|id| CGDisplay::new(*id).bounds()).collect();
+    fn cursor(&self) -> CGPoint {
+        match self.pos {
+            Some((p, t)) if t.elapsed() < POS_FRESH => p,
+            _ => self.location(),
+        }
+    }
+
+    fn display_rects(&mut self) -> Vec<core_graphics::geometry::CGRect> {
+        if self.displays.1.is_none_or(|t| t.elapsed() > DISPLAYS_FRESH) {
+            let ids = CGDisplay::active_displays().unwrap_or_default();
+            self.displays = (ids.iter().map(|id| CGDisplay::new(*id).bounds()).collect(), Some(Instant::now()));
+        }
+        self.displays.0.clone()
+    }
+
+    fn clamp(rects: &[core_graphics::geometry::CGRect], p: CGPoint, from: CGPoint) -> CGPoint {
         let inside = |p: &CGPoint, r: &core_graphics::geometry::CGRect| {
             p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height
         };
@@ -277,7 +306,7 @@ impl InjectState {
     }
 
     fn post_button(&mut self, code: u16, down: bool) {
-        let pos = self.location();
+        let pos = self.cursor();
         let (etype, button, number) = match (code, down) {
             (BTN_LEFT, true) => (CGEventType::LeftMouseDown, CGMouseButton::Left, 0),
             (BTN_LEFT, false) => (CGEventType::LeftMouseUp, CGMouseButton::Left, 0),
@@ -324,9 +353,11 @@ impl InjectState {
         }
     }
 
-    fn post_motion(&mut self, dx: i32, dy: i32) {
-        let from = self.location();
-        let to = Self::clamp(CGPoint::new(from.x + dx as f64, from.y + dy as f64), from);
+    fn post_motion(&mut self, dx: f64, dy: f64) {
+        let from = self.cursor();
+        let rects = self.display_rects();
+        let to = Self::clamp(&rects, CGPoint::new(from.x + dx, from.y + dy), from);
+        self.pos = Some((to, Instant::now()));
         let (etype, button) = if self.buttons.contains(&BTN_LEFT) {
             (CGEventType::LeftMouseDragged, CGMouseButton::Left)
         } else if self.buttons.contains(&BTN_RIGHT) {
@@ -337,8 +368,9 @@ impl InjectState {
             (CGEventType::MouseMoved, CGMouseButton::Left)
         };
         if let Ok(ev) = CGEvent::new_mouse_event(self.source.clone(), etype, to, button) {
-            ev.set_integer_value_field(EventField::MOUSE_EVENT_DELTA_X, dx as i64);
-            ev.set_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y, dy as i64);
+            // Apps reading deltas (games, 3D views) see the real movement, rounded.
+            ev.set_integer_value_field(EventField::MOUSE_EVENT_DELTA_X, (to.x - from.x).round() as i64);
+            ev.set_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y, (to.y - from.y).round() as i64);
             ev.set_flags(self.flags());
             ev.post(CGEventTapLocation::HID);
         }
@@ -376,30 +408,38 @@ impl InjectState {
 
 impl CgInjector {
     pub fn start() -> Result<Self> {
-        let (tx, rx) = std_mpsc::channel::<Input>();
+        let (tx, rx) = std_mpsc::channel::<Msg>();
         std::thread::Builder::new().name("baton-inject".into()).spawn(move || {
             let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
                 tracing::error!("cannot create CGEventSource");
                 return;
             };
-            let mut s = InjectState { source, held: HashSet::new(), buttons: HashSet::new(), last_click: None, scroll_acc: (0, 0) };
+            let mut s = InjectState {
+                source,
+                held: HashSet::new(),
+                buttons: HashSet::new(),
+                last_click: None,
+                scroll_acc: (0, 0),
+                pos: None,
+                displays: (Vec::new(), None),
+            };
             // Lookahead so motion that piled up while posting is merged into one event.
-            let mut next: Option<Input> = None;
+            let mut next: Option<Msg> = None;
             loop {
-                let ev = match next.take() {
-                    Some(ev) => ev,
+                let msg = match next.take() {
+                    Some(m) => m,
                     None => match rx.recv() {
-                        Ok(ev) => ev,
+                        Ok(m) => m,
                         Err(_) => break,
                     },
                 };
-                let ev = match ev {
-                    Input::Motion { mut dx, mut dy } => {
+                match msg {
+                    Msg::Move(mut dx, mut dy) => {
                         while let Ok(more) = rx.try_recv() {
                             match more {
-                                Input::Motion { dx: x, dy: y } => {
-                                    dx = dx.saturating_add(x);
-                                    dy = dy.saturating_add(y);
+                                Msg::Move(x, y) => {
+                                    dx += x;
+                                    dy += y;
                                 }
                                 other => {
                                     next = Some(other);
@@ -407,16 +447,15 @@ impl CgInjector {
                                 }
                             }
                         }
-                        Input::Motion { dx, dy }
+                        s.post_motion(dx, dy);
                     }
-                    ev => ev,
-                };
-                match ev {
-                    Input::Key { code, state } => s.post_key(code, state != KeyState::Up, state == KeyState::Repeat),
-                    Input::Button { code, down } => s.post_button(code, down),
-                    Input::Motion { dx, dy } => s.post_motion(dx, dy),
-                    Input::Scroll { v, h } => s.post_scroll(v, h),
-                    Input::ReleaseAll => s.release_all(),
+                    Msg::Input(ev) => match ev {
+                        Input::Key { code, state } => s.post_key(code, state != KeyState::Up, state == KeyState::Repeat),
+                        Input::Button { code, down } => s.post_button(code, down),
+                        Input::Motion { dx, dy } | Input::MotionAt { dx, dy, .. } => s.post_motion(dx as f64, dy as f64),
+                        Input::Scroll { v, h } => s.post_scroll(v, h),
+                        Input::ReleaseAll => s.release_all(),
+                    },
                 }
             }
         })?;
@@ -426,6 +465,11 @@ impl CgInjector {
 
 impl Injector for CgInjector {
     fn send(&self, ev: Input) {
-        let _ = self.tx.lock().unwrap().send(ev);
+        let _ = self.tx.lock().unwrap().send(Msg::Input(ev));
+    }
+
+    fn motion(&self, dx: f64, dy: f64) -> bool {
+        let _ = self.tx.lock().unwrap().send(Msg::Move(dx, dy));
+        true
     }
 }

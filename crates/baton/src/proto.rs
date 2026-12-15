@@ -4,8 +4,11 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// v2: motion and scroll may arrive as QUIC datagrams (sent only to peers that say v2 or later).
-pub const PROTOCOL_VERSION: u32 = 2;
+/// v3: motion carries the sender's capture time (`MotionAt`), so the receiver can accelerate by
+/// real speed whatever the network does.
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const DATAGRAM_INPUT_SINCE: u32 = 2;
+pub const TIMED_MOTION_SINCE: u32 = 3;
 pub const ALPN: &[u8] = b"baton/1";
 pub const DEFAULT_PORT: u16 = 24801;
 pub const MAX_CONTROL_FRAME: usize = 1 << 20;
@@ -14,11 +17,18 @@ pub const MAX_CONTROL_FRAME: usize = 1 << 20;
 pub const STREAM_INPUT: u8 = 1;
 pub const STREAM_CLIPBOARD: u8 = 2;
 
+/// Microseconds on a process-wide monotonic clock, wrapping every ~71 minutes; only differences
+/// between consecutive stamps matter.
+pub fn capture_clock_us() -> u32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_micros() as u32
+}
+
 impl Input {
     /// Motion and scroll may be dropped or reordered without harm: they travel as datagrams so a
     /// lost packet never stalls the keys behind it. Keys and buttons stay on the ordered stream.
     pub fn is_lossy(&self) -> bool {
-        matches!(self, Input::Motion { .. } | Input::Scroll { .. })
+        matches!(self, Input::Motion { .. } | Input::MotionAt { .. } | Input::Scroll { .. })
     }
 }
 
@@ -31,6 +41,12 @@ pub fn coalesce(events: impl IntoIterator<Item = Input>) -> Vec<Input> {
             (Some(Input::Motion { dx, dy }), Input::Motion { dx: x, dy: y }) => {
                 *dx = dx.saturating_add(*x);
                 *dy = dy.saturating_add(*y);
+            }
+            // Keep the latest stamp: the receiver then sees the summed motion over the real span.
+            (Some(Input::MotionAt { dx, dy, t_us }), Input::MotionAt { dx: x, dy: y, t_us: t }) => {
+                *dx = dx.saturating_add(*x);
+                *dy = dy.saturating_add(*y);
+                *t_us = *t;
             }
             (Some(Input::Scroll { v, h }), Input::Scroll { v: a, h: b }) => {
                 *v = v.saturating_add(*a);
@@ -103,6 +119,9 @@ pub enum Input {
     /// Scroll in 1/120 notch units (hi-res wheel), positive = up / right.
     Scroll { v: i32, h: i32 },
     ReleaseAll,
+    /// Motion stamped with the sender's capture clock in µs (wrapping). Appended last so the
+    /// earlier variants keep their wire encoding; sent only to peers on v3 or later.
+    MotionAt { dx: i32, dy: i32, t_us: u32 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -151,6 +170,15 @@ pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R, ma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coalesce_timed_motion_keeps_latest_stamp() {
+        let out = coalesce([
+            Input::MotionAt { dx: 2, dy: 0, t_us: 1_000 },
+            Input::MotionAt { dx: 3, dy: 1, t_us: 2_000 },
+        ]);
+        assert_eq!(out, vec![Input::MotionAt { dx: 5, dy: 1, t_us: 2_000 }]);
+    }
 
     #[test]
     fn coalesce_merges_only_adjacent_runs() {
