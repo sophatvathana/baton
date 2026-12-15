@@ -108,6 +108,12 @@ pub struct Daemon {
     detected: HashMap<String, u16>,
     detecting: bool,
     quit: bool,
+    /// Quit only to re-exec: a setting changed that running threads can't pick up.
+    restart: bool,
+    /// Config file mtime and size last seen, to apply edits without a restart.
+    cfg_stamp: Option<(std::time::SystemTime, u64)>,
+    /// Last config parse error reported, so a half-saved file is reported once.
+    cfg_error: Option<String>,
 }
 
 impl Daemon {
@@ -333,6 +339,9 @@ impl Daemon {
             detected: HashMap::new(),
             detecting: false,
             quit: false,
+            restart: false,
+            cfg_stamp: config_stamp(&cfg_path),
+            cfg_error: None,
         })
     }
 
@@ -1177,6 +1186,7 @@ impl Daemon {
 
     fn on_tick(&mut self) {
         self.ticks += 1;
+        self.watch_config();
         // Pairing timeout.
         if let Some(t) = self.pairing_until {
             if Instant::now() > t {
@@ -1431,8 +1441,30 @@ impl Daemon {
         }
     }
 
+    /// Apply edits to the config file (by hand or by another tool) within a second.
+    fn watch_config(&mut self) {
+        let stamp = config_stamp(&self.paths.config_file());
+        if stamp.is_none() || stamp == self.cfg_stamp {
+            return;
+        }
+        self.cfg_stamp = stamp;
+        match self.reload() {
+            Ok(()) => self.cfg_error = None,
+            Err(e) => {
+                let msg = format!("Config not applied: {e:#}");
+                if self.cfg_error.as_deref() != Some(msg.as_str()) {
+                    self.notice(msg.clone());
+                    self.cfg_error = Some(msg);
+                }
+            }
+        }
+    }
+
     fn reload(&mut self) -> Result<()> {
         let new = Config::load(&self.paths.config_file())?;
+        if new == self.cfg {
+            return Ok(());
+        }
         let restart_needed = new.listen != self.cfg.listen
             || new.input.capture != self.cfg.input.capture
             || new.clipboard.enabled != self.cfg.clipboard.enabled
@@ -1454,7 +1486,11 @@ impl Daemon {
         self.other_warnings.clear();
         self.broadcast(self.hello());
         if restart_needed {
-            self.notice("Some changes (name, listen, capture, clipboard on/off) apply after restarting batond");
+            // Capture threads, the listener and the clipboard watcher can't be swapped live:
+            // stop cleanly and re-exec in place (same pid, so systemd/launchd don't notice).
+            self.notice("Applying settings: restarting the service");
+            self.restart = true;
+            self.quit = true;
         }
         self.emit_status();
         Ok(())
@@ -1532,10 +1568,23 @@ async fn write_json(w: &mut tokio::net::unix::OwnedWriteHalf, r: &Response) -> s
 }
 
 /// Run the daemon until it is asked to shut down.
-pub async fn run(opts: Options) -> Result<()> {
+/// Why the daemon stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Quit,
+    /// A setting changed that needs a fresh process; the caller should re-exec.
+    Restart,
+}
+
+fn config_stamp(path: &std::path::Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+pub async fn run(opts: Options) -> Result<Exit> {
     let (tx, rx) = mpsc::unbounded_channel();
     let mut d = Daemon::new(opts, tx).await?;
     d.start_services()?;
     d.run_loop(rx).await;
-    Ok(())
+    Ok(if d.restart { Exit::Restart } else { Exit::Quit })
 }

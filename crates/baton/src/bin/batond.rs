@@ -42,11 +42,16 @@ fn main() -> anyhow::Result<()> {
 
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let socket = paths.socket.clone();
-    rt.block_on(async move {
+    let exit = rt.block_on(async move {
         let opts = Options { paths, platform, listen: None, no_discovery: false };
         let run = tokio::spawn(daemon::run(opts));
         tokio::select! {
-            r = run => r?,
+            r = run => {
+                let exit = r??;
+                // Let close frames reach peers before the process goes away.
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                anyhow::Ok(exit)
+            }
             _ = shutdown_signal() => {
                 tracing::info!("shutting down");
                 // Ask the actor to stop cleanly: tells the remote to release keys, removes the socket.
@@ -55,10 +60,27 @@ fn main() -> anyhow::Result<()> {
                 })
                 .await;
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                Ok(())
+                Ok(daemon::Exit::Quit)
             }
         }
-    })
+    })?;
+    if exit == daemon::Exit::Restart {
+        drop(rt);
+        restart();
+    }
+    Ok(())
+}
+
+/// Replace this process with a fresh batond (same pid, same arguments). argv[0] is preferred
+/// over current_exe() so a binary reinstalled in place is picked up.
+fn restart() -> ! {
+    use std::os::unix::process::CommandExt;
+    let mut args = std::env::args_os();
+    let exe = args.next().filter(|a| std::path::Path::new(a).is_absolute()).map(std::path::PathBuf::from);
+    let exe = exe.or_else(|| std::env::current_exe().ok()).unwrap_or_else(|| "batond".into());
+    let err = std::process::Command::new(&exe).args(args).exec();
+    eprintln!("batond: restart failed: {err}");
+    std::process::exit(1);
 }
 
 async fn shutdown_signal() {
