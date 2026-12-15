@@ -29,8 +29,11 @@ mkdir -p ~/.local/bin ~/Library/LaunchAgents
 ln -sf /Applications/Baton.app/Contents/MacOS/baton ~/.local/bin/baton
 cp packaging/macos/dev.baton.batond.plist packaging/macos/dev.baton.ui.plist ~/Library/LaunchAgents/
 [ -f ~/.config/baton/config.toml ] || /Applications/Baton.app/Contents/MacOS/baton init
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.baton.batond.plist
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.baton.ui.plist
+for svc in batond ui; do
+  # bootout returns before the old job is gone; bootstrapping too early fails with error 5.
+  for _ in $(seq 50); do launchctl print "gui/$(id -u)/dev.baton.$svc" >/dev/null 2>&1 || break; sleep 0.1; done
+  launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.baton.$svc.plist
+done
 echo
 echo "Installed. Now grant permissions to /Applications/Baton.app/Contents/MacOS/batond:"
 echo "  System Settings → Privacy & Security → Accessibility      (to type and click)"
