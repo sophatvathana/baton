@@ -16,6 +16,8 @@ extern "C" {
 extern "C" {
     fn CGPreflightListenEventAccess() -> bool;
     fn CGRequestListenEventAccess() -> bool;
+    fn CGPreflightPostEventAccess() -> bool;
+    fn CGRequestPostEventAccess() -> bool;
 }
 
 #[link(name = "Carbon", kind = "framework")]
@@ -40,6 +42,13 @@ impl Platform for MacOs {
     }
 
     fn start_injector(&self) -> Result<Arc<dyn Injector>> {
+        // Launched by launchd, batond is its own TCC client (not Baton.app): ask once so macOS
+        // lists it under Accessibility and the user only has to switch it on.
+        unsafe {
+            if !CGPreflightPostEventAccess() {
+                CGRequestPostEventAccess();
+            }
+        }
         Ok(Arc::new(input::CgInjector::start()?))
     }
 
@@ -51,7 +60,7 @@ impl Platform for MacOs {
         let mut w = Vec::new();
         unsafe {
             if !AXIsProcessTrusted() {
-                w.push("Grant Accessibility to batond: System Settings → Privacy & Security → Accessibility".into());
+                w.push("Grant Accessibility to batond (not only Baton): System Settings → Privacy & Security → Accessibility, then restart batond".into());
             }
             if IsSecureEventInputEnabled() != 0 {
                 w.push("Secure input is on (a password field is focused): keys can't be captured right now".into());

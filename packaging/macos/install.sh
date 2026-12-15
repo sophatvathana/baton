@@ -15,7 +15,12 @@ mkdir -p "$APP/Contents/MacOS"
 cp packaging/macos/Info.plist "$APP/Contents/"
 cp target/release/{batond,baton,baton-ui} "$APP/Contents/MacOS/"
 IDENTITY="${BATON_SIGN_IDENTITY:--}"
-codesign --force --deep --options runtime --sign "$IDENTITY" "$APP"
+# Sign each helper with a fixed identifier: launchd runs batond directly, so macOS asks for (and
+# lists) its permissions under its own name rather than Baton.app's.
+for bin in batond baton; do
+  codesign --force --options runtime --identifier "dev.baton.$bin" --sign "$IDENTITY" "$APP/Contents/MacOS/$bin"
+done
+codesign --force --options runtime --sign "$IDENTITY" "$APP"
 launchctl bootout "gui/$(id -u)/dev.baton.batond" 2>/dev/null || true
 launchctl bootout "gui/$(id -u)/dev.baton.ui" 2>/dev/null || true
 rm -rf /Applications/Baton.app
