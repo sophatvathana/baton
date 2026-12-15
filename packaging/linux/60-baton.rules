@@ -1,5 +1,6 @@
-# Baton: let the logged-in user create virtual input devices and talk to monitors over DDC/CI.
+# Baton: let the logged-in user read keyboards/mice, create virtual input devices and talk to
+# monitors over DDC/CI. Access follows the active session (logind ACLs), no group change needed.
 # Install: sudo cp 60-baton.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
 KERNEL=="i2c-[0-9]*", SUBSYSTEM=="i2c-dev", TAG+="uaccess"
-# Reading keyboards/mice needs the `input` group: sudo usermod -aG input $USER (then log out and in).
+KERNEL=="event[0-9]*", SUBSYSTEM=="input", TAG+="uaccess"

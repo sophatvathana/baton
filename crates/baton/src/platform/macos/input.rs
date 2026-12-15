@@ -383,7 +383,34 @@ impl CgInjector {
                 return;
             };
             let mut s = InjectState { source, held: HashSet::new(), buttons: HashSet::new(), last_click: None, scroll_acc: (0, 0) };
-            while let Ok(ev) = rx.recv() {
+            // Lookahead so motion that piled up while posting is merged into one event.
+            let mut next: Option<Input> = None;
+            loop {
+                let ev = match next.take() {
+                    Some(ev) => ev,
+                    None => match rx.recv() {
+                        Ok(ev) => ev,
+                        Err(_) => break,
+                    },
+                };
+                let ev = match ev {
+                    Input::Motion { mut dx, mut dy } => {
+                        while let Ok(more) = rx.try_recv() {
+                            match more {
+                                Input::Motion { dx: x, dy: y } => {
+                                    dx = dx.saturating_add(x);
+                                    dy = dy.saturating_add(y);
+                                }
+                                other => {
+                                    next = Some(other);
+                                    break;
+                                }
+                            }
+                        }
+                        Input::Motion { dx, dy }
+                    }
+                    ev => ev,
+                };
                 match ev {
                     Input::Key { code, state } => s.post_key(code, state != KeyState::Up, state == KeyState::Repeat),
                     Input::Button { code, down } => s.post_button(code, down),

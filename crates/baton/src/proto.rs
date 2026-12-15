@@ -12,6 +12,34 @@ pub const MAX_CONTROL_FRAME: usize = 1 << 20;
 pub const STREAM_INPUT: u8 = 1;
 pub const STREAM_CLIPBOARD: u8 = 2;
 
+impl Input {
+    /// Motion and scroll may be dropped or reordered without harm: they travel as datagrams so a
+    /// lost packet never stalls the keys behind it. Keys and buttons stay on the ordered stream.
+    pub fn is_lossy(&self) -> bool {
+        matches!(self, Input::Motion { .. } | Input::Scroll { .. })
+    }
+}
+
+/// Merge runs of consecutive motion (and of scroll) that are already queued, keeping order
+/// against everything else. It never waits for more input, so it adds no latency.
+pub fn coalesce(events: impl IntoIterator<Item = Input>) -> Vec<Input> {
+    let mut out: Vec<Input> = Vec::new();
+    for ev in events {
+        match (out.last_mut(), &ev) {
+            (Some(Input::Motion { dx, dy }), Input::Motion { dx: x, dy: y }) => {
+                *dx = dx.saturating_add(*x);
+                *dy = dy.saturating_add(*y);
+            }
+            (Some(Input::Scroll { v, h }), Input::Scroll { v: a, h: b }) => {
+                *v = v.saturating_add(*a);
+                *h = h.saturating_add(*b);
+            }
+            _ => out.push(ev),
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Caps {
     pub capture: bool,
@@ -121,6 +149,20 @@ pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut R, ma
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coalesce_merges_only_adjacent_runs() {
+        let k = Input::Key { code: 30, state: KeyState::Down };
+        let out = coalesce([
+            Input::Motion { dx: 1, dy: 2 },
+            Input::Motion { dx: 3, dy: -1 },
+            k,
+            Input::Motion { dx: 5, dy: 0 },
+            Input::Scroll { v: 120, h: 0 },
+            Input::Scroll { v: 120, h: 0 },
+        ]);
+        assert_eq!(out, vec![Input::Motion { dx: 4, dy: 1 }, k, Input::Motion { dx: 5, dy: 0 }, Input::Scroll { v: 240, h: 0 }]);
+    }
 
     #[tokio::test]
     async fn frames_round_trip() {

@@ -286,27 +286,59 @@ pub async fn start_link(
         }
     });
 
-    // Input: one long-lived uni stream, opened lazily by the sender.
+    // Input: keys and buttons on one long-lived ordered uni stream (opened lazily); motion and
+    // scroll as datagrams so a lost packet on Wi-Fi never holds up what follows. Whatever is
+    // already queued is merged before sending, which cuts packets without adding delay.
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<Input>();
     let c = conn.clone();
     tokio::spawn(async move {
         let mut stream: Option<quinn::SendStream> = None;
-        while let Some(ev) = input_rx.recv().await {
-            if stream.is_none() {
-                match c.open_uni().await {
-                    Ok(mut s) => {
-                        if s.write_all(&[proto::STREAM_INPUT]).await.is_err() {
-                            continue;
-                        }
-                        let _ = s.set_priority(10);
-                        stream = Some(s);
+        // While a button is held, motion stays ordered with it so a drag never ends early.
+        let mut held = std::collections::HashSet::new();
+        while let Some(first) = input_rx.recv().await {
+            let mut queued = vec![first];
+            while let Ok(ev) = input_rx.try_recv() {
+                queued.push(ev);
+            }
+            for ev in proto::coalesce(queued) {
+                if let Input::Button { code, down } = ev {
+                    if down {
+                        held.insert(code);
+                    } else {
+                        held.remove(&code);
                     }
-                    Err(_) => break,
+                }
+                if ev.is_lossy() && held.is_empty() && c.max_datagram_size().is_some() {
+                    if let Ok(buf) = postcard::to_stdvec(&ev) {
+                        let _ = c.send_datagram(buf.into());
+                    }
+                    continue;
+                }
+                if stream.is_none() {
+                    let Ok(mut s) = c.open_uni().await else { return };
+                    if s.write_all(&[proto::STREAM_INPUT]).await.is_err() {
+                        continue;
+                    }
+                    let _ = s.set_priority(10);
+                    stream = Some(s);
+                }
+                if let Some(s) = stream.as_mut() {
+                    if proto::write_frame(s, &ev).await.is_err() {
+                        stream = None;
+                    }
                 }
             }
-            if let Some(s) = stream.as_mut() {
-                if proto::write_frame(s, &ev).await.is_err() {
-                    stream = None;
+        }
+    });
+
+    // Incoming datagrams: motion and scroll only.
+    let c = conn.clone();
+    let ev = events.clone();
+    tokio::spawn(async move {
+        while let Ok(d) = c.read_datagram().await {
+            if let Ok(i) = postcard::from_bytes::<Input>(&d) {
+                if i.is_lossy() {
+                    let _ = ev.send((id, LinkEvent::Input(i)));
                 }
             }
         }

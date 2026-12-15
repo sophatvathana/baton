@@ -129,10 +129,11 @@ async fn switch_input_clipboard_and_failover() {
     assert_eq!(router.key(30, KeyState::Up), Route::Remote);
     assert_eq!(router.motion(5, -3), Route::Remote);
     wait_until("mac got input", || mac.fake.injected().len() >= 3).await;
+    // Keys keep their order on the reliable stream; motion is a datagram and may overtake them.
     let got = mac.fake.injected();
-    assert_eq!(got[0], Input::Key { code: 30, state: KeyState::Down });
-    assert_eq!(got[1], Input::Key { code: 30, state: KeyState::Up });
-    assert!(matches!(got[2], Input::Motion { .. }));
+    let keys: Vec<_> = got.iter().filter(|i| !i.is_lossy()).cloned().collect();
+    assert_eq!(keys, vec![Input::Key { code: 30, state: KeyState::Down }, Input::Key { code: 30, state: KeyState::Up }]);
+    assert!(got.contains(&Input::Motion { dx: 5, dy: -3 }));
 
     // Clipboard both ways, without ping-pong.
     pc.fake.local_copy(ClipItem::text("hello from pc"));
