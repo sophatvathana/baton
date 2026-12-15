@@ -722,6 +722,9 @@ impl Daemon {
 
     fn on_hello(&mut self, id: usize, msg: Control) {
         let Control::Hello { version, name, os, caps, inputs, active, seq } = msg else { return };
+        if let Some(c) = self.conns.get(&id) {
+            c.link.set_peer_version(version);
+        }
         if version != proto::PROTOCOL_VERSION {
             self.notice(format!("{name} runs protocol v{version}, this machine v{}: update both", proto::PROTOCOL_VERSION));
         }

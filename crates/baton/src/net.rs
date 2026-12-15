@@ -203,9 +203,16 @@ pub struct Link {
     pub conn: Connection,
     control_tx: mpsc::UnboundedSender<Control>,
     input_tx: mpsc::UnboundedSender<Input>,
+    /// Set once the peer's Hello shows it reads input datagrams; until then all input is ordered.
+    datagrams: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Link {
+    /// Record the peer's protocol version from its Hello.
+    pub fn set_peer_version(&self, version: u32) {
+        self.datagrams.store(version >= proto::DATAGRAM_INPUT_SINCE, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn send(&self, msg: Control) {
         let _ = self.control_tx.send(msg);
     }
@@ -290,6 +297,8 @@ pub async fn start_link(
     // scroll as datagrams so a lost packet on Wi-Fi never holds up what follows. Whatever is
     // already queued is merged before sending, which cuts packets without adding delay.
     let (input_tx, mut input_rx) = mpsc::unbounded_channel::<Input>();
+    let datagrams = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let use_datagrams = datagrams.clone();
     let c = conn.clone();
     tokio::spawn(async move {
         let mut stream: Option<quinn::SendStream> = None;
@@ -308,7 +317,11 @@ pub async fn start_link(
                         held.remove(&code);
                     }
                 }
-                if ev.is_lossy() && held.is_empty() && c.max_datagram_size().is_some() {
+                if ev.is_lossy()
+                    && held.is_empty()
+                    && use_datagrams.load(std::sync::atomic::Ordering::Relaxed)
+                    && c.max_datagram_size().is_some()
+                {
                     if let Ok(buf) = postcard::to_stdvec(&ev) {
                         let _ = c.send_datagram(buf.into());
                     }
@@ -385,7 +398,7 @@ pub async fn start_link(
         }
     });
 
-    Ok(Link { id, fingerprint, addr, conn, control_tx, input_tx })
+    Ok(Link { id, fingerprint, addr, conn, control_tx, input_tx, datagrams })
 }
 
 #[cfg(test)]

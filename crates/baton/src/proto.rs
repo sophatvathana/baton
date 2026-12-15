@@ -3,7 +3,9 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+/// v2: motion and scroll may arrive as QUIC datagrams (sent only to peers that say v2 or later).
+pub const PROTOCOL_VERSION: u32 = 2;
+pub const DATAGRAM_INPUT_SINCE: u32 = 2;
 pub const ALPN: &[u8] = b"baton/1";
 pub const DEFAULT_PORT: u16 = 24801;
 pub const MAX_CONTROL_FRAME: usize = 1 << 20;
