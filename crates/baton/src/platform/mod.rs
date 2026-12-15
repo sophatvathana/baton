@@ -243,9 +243,18 @@ pub trait Platform: Send + Sync {
 }
 
 /// (readable, total) evdev nodes in /dev/input. Baton needs all of them (granted by the udev rule on Linux).
+/// Baton's own virtual devices are left out: just after batond creates them, udev may not have
+/// applied their permissions yet, and Baton never reads them anyway.
 pub fn input_access() -> (usize, usize) {
     let Ok(dir) = std::fs::read_dir("/dev/input") else { return (0, 0) };
-    let nodes: Vec<_> = dir.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("event")).collect();
+    let is_baton = |node: &std::ffi::OsStr| {
+        std::fs::read_to_string(std::path::Path::new("/sys/class/input").join(node).join("device/name"))
+            .is_ok_and(|n| n.starts_with("Baton "))
+    };
+    let nodes: Vec<_> = dir
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("event") && !is_baton(&e.file_name()))
+        .collect();
     let readable = nodes.iter().filter(|e| std::fs::File::open(e.path()).is_ok()).count();
     (readable, nodes.len())
 }

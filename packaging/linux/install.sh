@@ -8,7 +8,8 @@ install -m755 target/release/{batond,baton,baton-ui} ~/.local/bin/
 install -m644 packaging/linux/batond.service packaging/linux/baton-ui.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 [ -f ~/.config/baton/config.toml ] || ~/.local/bin/baton init
-systemctl --user enable --now batond.service baton-ui.service
+systemctl --user enable batond.service baton-ui.service
+systemctl --user restart batond.service baton-ui.service   # pick up the new binaries
 echo
 echo "Installed. One-time system setup (needs sudo):"
 cmp -s packaging/linux/60-baton.rules /etc/udev/rules.d/60-baton.rules || echo "  sudo cp packaging/linux/60-baton.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger"
