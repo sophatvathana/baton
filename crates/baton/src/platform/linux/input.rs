@@ -107,7 +107,7 @@ pub fn start_capture(handle: CaptureHandle, exclude: Vec<String>, tx: mpsc::Unbo
             if !any_readable && !warned {
                 warned = true;
                 let _ = tx.send(CaptureEvent::Warning(
-                    "No readable input devices: add yourself to the `input` group".into(),
+                    "No readable input devices: install the udev rule (packaging/linux/60-baton.rules)".into(),
                 ));
             }
             std::thread::sleep(Duration::from_secs(2));

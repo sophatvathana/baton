@@ -29,7 +29,7 @@ impl Platform for Linux {
         let mut w = Vec::new();
         let (readable, total) = input_access();
         if readable < total {
-            w.push(format!("Can read only {readable} of {total} input devices: run `sudo usermod -aG input $USER` and log in again"));
+            w.push(format!("Can read only {readable} of {total} input devices: install the udev rule (packaging/linux/60-baton.rules) and log in again"));
         }
         if std::fs::OpenOptions::new().write(true).open("/dev/uinput").is_err() {
             w.push("Cannot write /dev/uinput: install packaging/linux/60-baton.rules".into());

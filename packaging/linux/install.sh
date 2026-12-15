@@ -11,8 +11,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now batond.service baton-ui.service
 echo
 echo "Installed. One-time system setup (needs sudo):"
-id -nG | grep -qw input || echo "  sudo usermod -aG input \$USER          # read keyboards/mice; log out and in afterwards"
-[ -f /etc/udev/rules.d/60-baton.rules ] || echo "  sudo cp packaging/linux/60-baton.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger"
+cmp -s packaging/linux/60-baton.rules /etc/udev/rules.d/60-baton.rules || echo "  sudo cp packaging/linux/60-baton.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger"
 [ -f /etc/modules-load.d/baton-i2c-dev.conf ] || echo "  sudo cp packaging/linux/baton-i2c-dev.conf /etc/modules-load.d/"
 echo
 echo "Then: baton doctor, and baton pair (on both machines)."

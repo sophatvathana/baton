@@ -37,8 +37,7 @@ packaging/linux/install.sh          # builds, installs to ~/.local/bin, enables 
 It prints the one-time `sudo` steps it needs, but never runs them itself:
 
 ```sh
-sudo usermod -aG input $USER                                   # read keyboards/mice (log out and in)
-sudo cp packaging/linux/60-baton.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+sudo cp packaging/linux/60-baton.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger   # keyboards/mice, uinput, DDC
 sudo cp packaging/linux/baton-i2c-dev.conf /etc/modules-load.d/
 ```
 
