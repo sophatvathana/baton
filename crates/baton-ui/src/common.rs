@@ -13,7 +13,8 @@ pub enum Action {
     ToggleClipboard,
     TogglePause,
     Brightness(u16),
-    Settings,
+    /// Open the settings window, optionally on a page.
+    Settings(Option<&'static str>),
     OpenLog,
     StopDaemon,
     Quit,
@@ -125,26 +126,28 @@ fn hotkey_for(s: &Status, machine: &str) -> Option<String> {
 pub fn build_menu(s: Option<&Status>, history: &[HistoryEntry]) -> Vec<Entry> {
     let Some(s) = s else {
         return vec![
-            Entry::Label("Baton service is not running".into()),
-            Entry::Label("Start it with: systemctl --user start batond".into()),
+            Entry::Label("Baton is not running".into()),
             Entry::Separator,
-            Entry::Item { label: "Settings…".into(), action: Action::Settings, enabled: true },
-            Entry::Item { label: "Quit".into(), action: Action::Quit, enabled: true },
+            Entry::Item { label: "Open Settings…".into(), action: Action::Settings(None), enabled: true },
+            Entry::Item { label: "Quit Baton".into(), action: Action::Quit, enabled: true },
         ];
     };
     let mut m = Vec::new();
     let connected: Vec<_> = s.peers.iter().filter(|p| p.connected).collect();
     m.push(Entry::Label(match connected.as_slice() {
-        [] if s.peers.is_empty() => "○ No paired machines".into(),
-        [] => "○ Not connected".into(),
-        [p] => format!("● Connected to {}{}", p.name, p.rtt_ms.map(|r| format!(" · {r:.1} ms")).unwrap_or_default()),
-        ps => format!("● Connected to {} machines", ps.len()),
+        _ if s.paused => "Paused".into(),
+        [] if s.peers.is_empty() => "No paired machines".into(),
+        [] => "Not connected".into(),
+        [p] => format!("Connected to {}{}", p.name, p.rtt_ms.map(|r| format!(" · {r:.1} ms")).unwrap_or_default()),
+        ps => format!("Connected to {} machines", ps.len()),
     }));
-    for w in &s.warnings {
-        m.push(Entry::Label(format!("⚠ {w}")));
-    }
     for p in &s.pending_pairs {
-        m.push(Entry::Label(format!("🔑 Pair request from {} · code {}", p.name, p.code)));
+        m.push(Entry::Item { label: format!("Pair request from {} · code {}", p.name, p.code), action: Action::Settings(Some("machines")), enabled: true });
+    }
+    if !s.warnings.is_empty() {
+        let n = s.warnings.len();
+        let label = if n == 1 { "1 issue needs attention…".to_string() } else { format!("{n} issues need attention…") };
+        m.push(Entry::Item { label, action: Action::Settings(Some("about")), enabled: true });
     }
     m.push(Entry::Separator);
     for machine in &s.machines {
@@ -157,23 +160,26 @@ pub fn build_menu(s: Option<&Status>, history: &[HistoryEntry]) -> Vec<Entry> {
         }
         m.push(Entry::Radio { label, action: Action::Switch(machine.clone()), selected: *machine == s.active });
     }
+    if s.peers.is_empty() {
+        m.push(Entry::Item { label: "Pair a Machine…".into(), action: Action::Settings(Some("machines")), enabled: true });
+    }
     m.push(Entry::Separator);
 
     let mut clip = Vec::new();
     if history.is_empty() {
-        clip.push(Entry::Label("(nothing copied yet)".into()));
+        clip.push(Entry::Label("Nothing copied yet".into()));
     }
     for h in history.iter().take(10) {
-        clip.push(Entry::Item { label: format!("{}   ({})", h.preview, h.origin), action: Action::Restore(h.id), enabled: true });
+        clip.push(Entry::Item { label: format!("{}   — {}", h.preview, h.origin), action: Action::Restore(h.id), enabled: true });
     }
     clip.push(Entry::Separator);
-    clip.push(Entry::Check { label: "Sync clipboard".into(), action: Action::ToggleClipboard, checked: s.clipboard_enabled && !s.clipboard_paused });
-    clip.push(Entry::Item { label: "Clear history".into(), action: Action::ClearHistory, enabled: !history.is_empty() });
-    m.push(Entry::Sub { label: "📋 Clipboard".into(), items: clip });
+    clip.push(Entry::Check { label: "Sync Clipboard".into(), action: Action::ToggleClipboard, checked: s.clipboard_enabled && !s.clipboard_paused });
+    clip.push(Entry::Item { label: "Clear History".into(), action: Action::ClearHistory, enabled: !history.is_empty() });
+    m.push(Entry::Sub { label: "Clipboard".into(), items: clip });
 
     let mut mon = Vec::new();
     for machine in &s.machines {
-        mon.push(Entry::Item { label: format!("Show {machine} (keyboard stays)"), action: Action::MonitorOnly(machine.clone()), enabled: true });
+        mon.push(Entry::Item { label: format!("Show {machine}"), action: Action::MonitorOnly(machine.clone()), enabled: true });
     }
     mon.push(Entry::Separator);
     mon.push(Entry::Sub {
@@ -183,14 +189,19 @@ pub fn build_menu(s: Option<&Status>, history: &[HistoryEntry]) -> Vec<Entry> {
             .map(|v| Entry::Item { label: format!("{v}%"), action: Action::Brightness(v), enabled: true })
             .collect(),
     });
-    m.push(Entry::Sub { label: "🖥 Monitor".into(), items: mon });
+    m.push(Entry::Sub { label: "Monitor Only".into(), items: mon });
     m.push(Entry::Separator);
     m.push(Entry::Check { label: "Pause Baton".into(), action: Action::TogglePause, checked: s.paused });
-    m.push(Entry::Item { label: "Settings…".into(), action: Action::Settings, enabled: true });
-    m.push(Entry::Item { label: "Open log".into(), action: Action::OpenLog, enabled: true });
+    m.push(Entry::Item { label: "Settings…".into(), action: Action::Settings(None), enabled: true });
+    m.push(Entry::Sub {
+        label: "More".into(),
+        items: vec![
+            Entry::Item { label: "Open Log".into(), action: Action::OpenLog, enabled: true },
+            Entry::Item { label: "Stop Background Service".into(), action: Action::StopDaemon, enabled: true },
+        ],
+    });
     m.push(Entry::Separator);
-    m.push(Entry::Item { label: "Stop Baton service".into(), action: Action::StopDaemon, enabled: true });
-    m.push(Entry::Item { label: "Quit tray".into(), action: Action::Quit, enabled: true });
+    m.push(Entry::Item { label: "Quit Baton".into(), action: Action::Quit, enabled: true });
     m
 }
 
@@ -199,9 +210,9 @@ pub fn open(path: &str) {
     let _ = std::process::Command::new(opener).arg(path).spawn();
 }
 
-pub fn open_settings() {
+pub fn open_settings(page: Option<&str>) {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = std::process::Command::new(exe).arg("settings").spawn();
+        let _ = std::process::Command::new(exe).arg("settings").args(page).spawn();
     }
 }
 
@@ -217,8 +228,8 @@ pub fn run_action(a: Action, status: Option<&Status>) {
         Action::TogglePause => Some(Request::Pause { on: None }),
         Action::Brightness(v) => Some(Request::Brightness { value: *v }),
         Action::StopDaemon => Some(Request::Shutdown),
-        Action::Settings => {
-            open_settings();
+        Action::Settings(page) => {
+            open_settings(*page);
             None
         }
         Action::OpenLog => {
