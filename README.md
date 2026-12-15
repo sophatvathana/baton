@@ -52,7 +52,7 @@ packaging/macos/install.sh          # builds Baton.app, signs it, installs Launc
 
 Then grant **Accessibility** to `/Applications/Baton.app/Contents/MacOS/batond` (System Settings → Privacy & Security). Grant **Input Monitoring** only if the Mac's own keyboard should also control the PC.
 
-> macOS ties these permissions to the code signature. With ad-hoc signing, every rebuild needs the permissions granted again. To avoid that, create a self-signed code-signing certificate in Keychain Access and run `BATON_SIGN_IDENTITY="Baton Local" packaging/macos/install.sh`.
+> macOS ties these permissions to the code signature. With ad-hoc signing, every rebuild needs the permissions granted again. Run `packaging/macos/make-signing-cert.sh` once (before `install.sh`): it creates a self-signed "Baton Local" identity in its own keychain, and `install.sh` signs with it from then on, so permissions survive updates. macOS lists the permission under **Baton**, not batond.
 
 ### Starting automatically
 

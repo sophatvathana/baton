@@ -3,8 +3,8 @@
 #
 # macOS ties Accessibility / Input Monitoring permissions to the code signature. Ad-hoc signing
 # ("-") works, but every rebuild then looks like a new app and you must re-grant permissions.
-# For a stable identity, create a self-signed "Code Signing" certificate in Keychain Access
-# and run:  BATON_SIGN_IDENTITY="Baton Local" ./install.sh
+# Run packaging/macos/make-signing-cert.sh once for a stable self-signed identity; this script
+# then uses it automatically (or set BATON_SIGN_IDENTITY to another identity).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 command -v m1ddc >/dev/null || echo "Tip: brew install m1ddc   (needed to switch the monitor from the Mac)"
@@ -14,7 +14,16 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp packaging/macos/Info.plist "$APP/Contents/"
 cp target/release/{batond,baton,baton-ui} "$APP/Contents/MacOS/"
-IDENTITY="${BATON_SIGN_IDENTITY:--}"
+IDENTITY="${BATON_SIGN_IDENTITY:-}"
+KC_PATH=~/Library/Keychains/baton-signing.keychain-db
+if [ -z "$IDENTITY" ] && [ -e "$KC_PATH" ]; then
+  security unlock-keychain -p "" "$KC_PATH"
+  IDENTITY="Baton Local"
+fi
+if [ -z "$IDENTITY" ]; then
+  IDENTITY="-"
+  echo "Note: ad-hoc signing; permissions reset on every rebuild. Run packaging/macos/make-signing-cert.sh once to fix."
+fi
 # Sign each helper with a fixed identifier: launchd runs batond directly, so macOS asks for (and
 # lists) its permissions under its own name rather than Baton.app's.
 for bin in batond baton; do
