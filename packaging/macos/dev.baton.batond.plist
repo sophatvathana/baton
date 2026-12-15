@@ -6,7 +6,8 @@
   <key>ProgramArguments</key>
   <array><string>/Applications/Baton.app/Contents/MacOS/batond</string></array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <!-- Restart after a crash, but not after a clean exit ("Stop Background Service", "Quit"). -->
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>ProcessType</key><string>Interactive</string>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>

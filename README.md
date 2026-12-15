@@ -54,6 +54,10 @@ Then grant **Accessibility** to `/Applications/Baton.app/Contents/MacOS/batond` 
 
 > macOS ties these permissions to the code signature. With ad-hoc signing, every rebuild needs the permissions granted again. To avoid that, create a self-signed code-signing certificate in Keychain Access and run `BATON_SIGN_IDENTITY="Baton Local" packaging/macos/install.sh`.
 
+### Starting automatically
+
+Both installers start the background service (`batond`) and the tray at login: a systemd user service on Linux, a LaunchAgent on macOS. It is restarted if it crashes, but stays stopped after **Stop Background Service**. Opening the tray or Baton.app also starts it if it isn't running, and the tray menu has **Start Baton** when it is down.
+
 ## First run
 
 1. On each machine, while that machine is on screen: `baton init --name pc` (or `--name mac`). This records its monitor input code (for example HDMI-1 `0x11` or USB-C `0x1b`).

@@ -16,6 +16,7 @@ pub enum Action {
     /// Open the settings window, optionally on a page.
     Settings(Option<&'static str>),
     OpenLog,
+    StartDaemon,
     StopDaemon,
     Quit,
 }
@@ -127,6 +128,7 @@ pub fn build_menu(s: Option<&Status>, history: &[HistoryEntry]) -> Vec<Entry> {
     let Some(s) = s else {
         return vec![
             Entry::Label("Baton is not running".into()),
+            Entry::Item { label: "Start Baton".into(), action: Action::StartDaemon, enabled: true },
             Entry::Separator,
             Entry::Item { label: "Open Settings…".into(), action: Action::Settings(None), enabled: true },
             Entry::Item { label: "Quit Baton".into(), action: Action::Quit, enabled: true },
@@ -228,6 +230,10 @@ pub fn run_action(a: Action, status: Option<&Status>) {
         Action::TogglePause => Some(Request::Pause { on: None }),
         Action::Brightness(v) => Some(Request::Brightness { value: *v }),
         Action::StopDaemon => Some(Request::Shutdown),
+        Action::StartDaemon => {
+            std::thread::spawn(start_daemon);
+            None
+        }
         Action::Settings(page) => {
             open_settings(*page);
             None
@@ -248,9 +254,59 @@ pub fn run_action(a: Action, status: Option<&Status>) {
     }
 }
 
+/// Start batond through the service manager, so it keeps running after the UI exits and is
+/// restarted if it crashes; if the service is not installed, run the binary next to this one.
+/// Harmless when batond is already running: a second copy refuses to start.
+pub fn start_daemon() {
+    use std::process::{Command, Stdio};
+    let ok = |c: &mut Command| c.stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    #[cfg(target_os = "linux")]
+    if ok(Command::new("systemctl").args(["--user", "start", "batond.service"])) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let uid = unsafe { libc::getuid() };
+        let target = format!("gui/{uid}/dev.baton.batond");
+        if ok(Command::new("launchctl").args(["kickstart", &target])) {
+            return;
+        }
+        // Agent installed but not loaded (booted out, or loaded before a login item change).
+        if let Some(home) = std::env::var_os("HOME") {
+            let plist = std::path::Path::new(&home).join("Library/LaunchAgents/dev.baton.batond.plist");
+            if plist.exists()
+                && ok(Command::new("launchctl").arg("bootstrap").arg(format!("gui/{uid}")).arg(&plist))
+            {
+                return;
+            }
+        }
+    }
+    let Some(exe) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("batond"))) else { return };
+    let mut cmd = Command::new(exe);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    if let Err(e) = cmd.spawn() {
+        eprintln!("baton-ui: cannot start batond: {e}");
+    }
+}
+
 /// Follow the daemon: calls `f` with every status update (None while it is down). Never returns.
+/// If batond is not running when the UI starts, start it once; after that a stopped daemon stays
+/// stopped (the user may have chosen "Stop Background Service") until started from the menu.
 pub fn follow(mut f: impl FnMut(Option<Status>, Vec<HistoryEntry>)) -> ! {
     let socket = Paths::resolve().socket;
+    if ipc::request(&socket, &Request::Status).is_err() {
+        start_daemon();
+        for _ in 0..20 {
+            if socket.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
     loop {
         let r = ipc::subscribe(&socket, |ev| {
             if let ipc::Event::Status(s) = ev {

@@ -17,3 +17,4 @@ ksni = { version = "0.3", features = ["blocking"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 tray-icon = "0.21"
 tao = "0.34"
+libc = "0.2"

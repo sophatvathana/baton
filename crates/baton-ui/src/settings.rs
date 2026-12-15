@@ -229,7 +229,9 @@ impl App {
                             ui.vertical(|ui| match &status {
                                 None => {
                                     status_dot(ui, RED, "Service not running");
-                                    ui.label(muted("systemctl --user start batond").size(11.0));
+                                    if ui.button("Start").clicked() {
+                                        std::thread::spawn(crate::common::start_daemon);
+                                    }
                                 }
                                 Some(s) => {
                                     let connected: Vec<_> = s.peers.iter().filter(|p| p.connected).collect();

@@ -308,6 +308,7 @@ dependencies = [
  "eframe",
  "image",
  "ksni",
+ "libc",
  "serde_json",
  "tao",
  "tray-icon",
