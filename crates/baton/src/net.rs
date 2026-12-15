@@ -246,6 +246,11 @@ impl Link {
         });
     }
 
+    /// UDP packets received on this connection so far: grows with every ack and keep-alive.
+    pub fn rx_packets(&self) -> u64 {
+        self.conn.stats().udp_rx.datagrams
+    }
+
     pub fn rtt_ms(&self) -> f64 {
         self.conn.rtt().as_secs_f64() * 1000.0
     }

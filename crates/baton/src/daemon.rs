@@ -28,10 +28,17 @@ pub struct Options {
     pub no_discovery: bool,
 }
 
+/// How often the watchdog checks the machine we control.
+const WATCH_EVERY: Duration = Duration::from_millis(200);
+/// Silence from the controlled machine after which control comes home.
+const UNRESPONSIVE_AFTER: Duration = Duration::from_millis(1000);
+
 enum Msg {
     Link(usize, LinkEvent),
     Linked { link: Link, dialer: bool },
     DialDone(String),
+    /// Fast liveness check of the machine receiving our input.
+    Watch,
     Capture(CaptureEvent),
     Clip(ClipItem),
     Found(Found),
@@ -87,6 +94,8 @@ pub struct Daemon {
     last_remote_set: Option<Instant>,
     next_clip_id: u64,
     forwarding_to: Option<String>,
+    /// Received-packet count of the forwarding link and when it last grew.
+    fwd_alive: Option<(u64, Instant)>,
     receiving_from: Option<String>,
     accum: (f64, f64),
     /// Sender stamp of the last timed motion received, for real pointer speed.
@@ -320,6 +329,7 @@ impl Daemon {
             last_remote_set: None,
             next_clip_id: 1,
             forwarding_to: None,
+            fwd_alive: None,
             receiving_from: None,
             accum: (0.0, 0.0),
             last_motion_us: None,
@@ -469,6 +479,19 @@ impl Daemon {
             }
         });
 
+        // Watchdog for the machine we control: much quicker than the QUIC idle timeout.
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            let mut iv = tokio::time::interval(WATCH_EVERY);
+            iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                iv.tick().await;
+                if tx.send(Msg::Watch).is_err() {
+                    break;
+                }
+            }
+        });
+
         self.platform_warnings = self.platform.warnings();
         Ok(())
     }
@@ -554,6 +577,7 @@ impl Daemon {
                 self.emit_status();
             }
             Msg::Tick => self.on_tick(),
+            Msg::Watch => self.on_watch(),
         }
     }
 
@@ -902,7 +926,7 @@ impl Daemon {
     pub fn switch_to(&mut self, target: &str) -> Result<()> {
         let me = self.me().to_string();
         if target != me && self.conn_by_name(target).is_none() {
-            bail!("{target} is not connected");
+            bail!("{target} is offline");
         }
         if self.paused && target != me {
             bail!("Baton is paused");
@@ -960,6 +984,7 @@ impl Daemon {
             }
         }
         self.forwarding_to = want;
+        self.fwd_alive = None;
         if let Some(c) = &self.capture {
             c.set_remote(self.forwarding_to.is_some());
         }
@@ -1248,6 +1273,37 @@ impl Daemon {
         if self.ticks.is_multiple_of(5) && !self.subscribers.is_empty() {
             self.emit_status();
         }
+    }
+
+    /// While our input goes to another machine, it must keep answering: with keep-alives every
+    /// 300 ms something arrives several times a second. Silence means it went to sleep or lost
+    /// the network, so control comes home now instead of after the 2 s idle timeout, with the
+    /// keyboard grabbed and typing into nothing.
+    fn on_watch(&mut self) {
+        let Some(name) = self.forwarding_to.clone() else {
+            self.fwd_alive = None;
+            return;
+        };
+        let Some((id, rx)) = self.conns.iter().find(|(_, c)| c.name.as_deref() == Some(&name)).map(|(id, c)| (*id, c.link.rx_packets())) else {
+            return;
+        };
+        match self.fwd_alive {
+            Some((n, _)) if n == rx => {}
+            _ => {
+                self.fwd_alive = Some((rx, Instant::now()));
+                return;
+            }
+        }
+        let silent = self.fwd_alive.map(|(_, t)| t.elapsed()).unwrap_or_default();
+        if silent < UNRESPONSIVE_AFTER {
+            return;
+        }
+        self.fwd_alive = None;
+        tracing::info!("{name} silent for {} ms while in control", silent.as_millis());
+        if let Some(c) = self.conns.get(&id) {
+            c.link.close("not responding");
+        }
+        self.on_disconnected(id, "not responding");
     }
 
     // ---------------------------------------------------------------- IPC

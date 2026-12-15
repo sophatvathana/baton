@@ -215,3 +215,36 @@ async fn unpaired_machines_are_rejected() {
     let s = status(&b).await;
     assert!(!s.peers[0].connected);
 }
+
+/// A Mac that goes to sleep sends no close: it just goes silent. Control must come home
+/// well before the QUIC idle timeout (2 s).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn silent_peer_returns_control_quickly() {
+    let pc = machine();
+    let mac = machine();
+    write_config(&pc, "pc", true, Some(("mac", &mac)));
+    write_config(&mac, "mac", false, Some(("pc", &pc)));
+    start(&pc);
+    // The Mac lives on its own runtime so it can be frozen without saying goodbye.
+    let mac_rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    {
+        let _g = mac_rt.enter();
+        start(&mac);
+    }
+
+    wait_for(&pc, "pc connected", |s| s.peers.iter().any(|p| p.connected)).await;
+    wait_for(&mac, "mac agrees pc is active", |s| s.peers.iter().any(|p| p.connected) && s.active == "pc").await;
+    assert_eq!(req(&pc, Request::Switch { machine: Some("mac".into()) }).await, Response::Ok);
+    wait_for(&pc, "pc forwarding", |s| s.forwarding_to.as_deref() == Some("mac")).await;
+    // Stays in control while the Mac answers, even with no input flowing.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(status(&pc).await.forwarding_to.as_deref(), Some("mac"));
+
+    let t = std::time::Instant::now();
+    mac_rt.shutdown_background();
+    wait_for(&pc, "pc took control back", |s| s.active == "pc" && s.forwarding_to.is_none()).await;
+    let took = t.elapsed();
+    assert!(took < Duration::from_millis(1700), "took {took:?}");
+    let mut router = pc.fake.router().expect("capture started");
+    assert_eq!(router.key(30, KeyState::Down), Route::Local);
+}
