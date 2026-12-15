@@ -44,7 +44,7 @@ for svc in batond ui; do
   launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/dev.baton.$svc.plist
 done
 echo
-echo "Installed. Now grant permissions to /Applications/Baton.app/Contents/MacOS/batond:"
+echo "Installed. If macOS asks, allow Baton (batond is listed under Baton). Signed with a stable identity, this is needed only once:"
 echo "  System Settings → Privacy & Security → Accessibility      (to type and click)"
 echo "  System Settings → Privacy & Security → Input Monitoring   (only if the Mac's own keyboard should control the PC)"
 echo "Then: launchctl kickstart -k gui/$(id -u)/dev.baton.batond ; baton doctor ; baton pair"
